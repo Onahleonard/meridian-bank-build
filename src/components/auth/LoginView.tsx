@@ -14,24 +14,23 @@ import { User as UserType } from '../../types.ts';
 import { loginUser } from '../../lib/api.ts';
 
 interface Props {
-  allUsers: UserType[];
   onLogin: (userId: string) => void;
   onBackToHome: () => void;
 }
 
 export const LoginView: React.FC<Props> = ({
-  allUsers,
   onLogin,
   onBackToHome,
 }) => {
+  const allUsers: UserType[] = [];
   const customerUsers = allUsers.filter((u) => u.role === 'customer');
   const [selectedUserId, setSelectedUserId] = useState(
     customerUsers[0]?.id || allUsers[0]?.id || ''
   );
   const [loginTab, setLoginTab] = useState<'customer' | 'staff'>('customer');
-  const [staffIdentifier, setStaffIdentifier] = useState('onahtobechukwuleo@gmail.com');
+  const [staffIdentifier, setStaffIdentifier] = useState('');
   const [customerEmailInput, setCustomerEmailInput] = useState('');
-  const [useManualCustomerLogin, setUseManualCustomerLogin] = useState(false);
+  const [useManualCustomerLogin, setUseManualCustomerLogin] = useState(true);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [twoFactorToken, setTwoFactorToken] = useState('');
@@ -94,7 +93,7 @@ export const LoginView: React.FC<Props> = ({
         }
       }
     } catch (err: any) {
-      setError(err.message || 'Authentication failed. Please verify credentials.');
+      setError('Invalid credentials.');
     } finally {
       setIsLoading(false);
     }
@@ -133,7 +132,7 @@ export const LoginView: React.FC<Props> = ({
         </div>
 
         {/* Tab switcher: Customer vs Staff Login */}
-        <div className="flex bg-slate-100 p-1 rounded-xl">
+        <div className="hidden" aria-hidden="true">
           <button
             type="button"
             onClick={() => {
@@ -156,7 +155,7 @@ export const LoginView: React.FC<Props> = ({
               setLoginTab('staff');
               setError('');
               setShow2FAInput(false);
-              setStaffIdentifier('onahtobechukwuleo@gmail.com');
+              setStaffIdentifier('');
               setPassword('');
             }}
             className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
@@ -165,7 +164,7 @@ export const LoginView: React.FC<Props> = ({
                 : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            Administrator Login
+            Secure Sign In
           </button>
         </div>
 
@@ -186,7 +185,7 @@ export const LoginView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setUseManualCustomerLogin(!useManualCustomerLogin)}
-                className="text-[11px] text-blue-600 hover:text-blue-700 font-semibold cursor-pointer"
+                className="hidden"
               >
                 {useManualCustomerLogin ? 'Select from active accounts' : 'Enter email manually'}
               </button>
@@ -199,7 +198,7 @@ export const LoginView: React.FC<Props> = ({
                   required
                   value={customerEmailInput}
                   onChange={(e) => setCustomerEmailInput(e.target.value)}
-                  placeholder="Enter your customer email (e.g. officialtrevorkele@gmail.com)"
+                  placeholder="Enter your email address"
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-xs"
                 />
               </div>
@@ -247,18 +246,18 @@ export const LoginView: React.FC<Props> = ({
         {loginTab === 'staff' && (
           <div className="space-y-2 text-xs">
             <label className="block font-semibold text-slate-700">
-              Administrator Email
+              Email address
             </label>
             <input
               type="email"
               required
               value={staffIdentifier}
               onChange={(e) => setStaffIdentifier(e.target.value)}
-              placeholder="onahtobechukwuleo@gmail.com"
+              placeholder="Enter your email address"
               className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-xs"
             />
             <span className="text-[10px] text-slate-400 block">
-              Enter the authorized admin login email
+              Enter your email address
             </span>
           </div>
         )}
@@ -268,13 +267,8 @@ export const LoginView: React.FC<Props> = ({
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="block font-semibold text-slate-700">
-                {loginTab === 'staff' ? 'Admin Password' : 'Account Password'}
+                Password
               </label>
-              {loginTab === 'staff' && (
-                <span className="text-[10px] text-slate-400 font-mono">
-                  Default: CGSPPS2026
-                </span>
-              )}
             </div>
             <div className="relative">
               <input
@@ -282,7 +276,7 @@ export const LoginView: React.FC<Props> = ({
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={loginTab === 'staff' ? 'Enter CGSPPS2026' : 'Enter your password'}
+                placeholder="Enter your password"
                 className="w-full pl-3 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-hidden text-xs"
               />
               <button
@@ -341,7 +335,7 @@ export const LoginView: React.FC<Props> = ({
               <span>Verify & Access Dashboard</span>
             ) : (
               <>
-                <span>Sign In to {loginTab === 'staff' ? 'Admin Dashboard' : 'Online Banking'}</span>
+                <span>Sign In to Online Banking</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}

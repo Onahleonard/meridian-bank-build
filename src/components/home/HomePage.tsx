@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Building2,
   Lock,
@@ -14,25 +14,20 @@ import {
   Award,
   Globe,
   Headphones,
-  UserCheck,
   ShieldCheck,
+  Menu,
+  X,
 } from 'lucide-react';
-import { User } from '../../types.ts';
 
 interface Props {
   onNavigateToLogin: () => void;
-  onSelectUserAndLogin: (userId: string) => void;
-  allUsers: User[];
 }
 
 export const HomePage: React.FC<Props> = ({
   onNavigateToLogin,
-  onSelectUserAndLogin,
-  allUsers,
 }) => {
-  // Only filter customer users for public display
-  const customerUsers = allUsers.filter((u) => u.role === 'customer');
-  const primaryCustomer = customerUsers[0] || allUsers[0];
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const customerUsers: Array<{ id: string; username: string; fullName: string; email: string }> = [];
 
   return (
     <div className="min-h-screen bg-white text-slate-900 font-sans selection:bg-blue-600 selection:text-white flex flex-col">
@@ -64,9 +59,6 @@ export const HomePage: React.FC<Props> = ({
               <a href="#security" className="hover:text-blue-600 transition-colors">
                 Security & FDIC
               </a>
-              <a href="#quick-access" className="hover:text-blue-600 transition-colors">
-                Customer Demo Accounts
-              </a>
             </nav>
           </div>
 
@@ -78,16 +70,29 @@ export const HomePage: React.FC<Props> = ({
               Sign In
             </button>
             <button
-              onClick={() => {
-                if (primaryCustomer) onSelectUserAndLogin(primaryCustomer.id);
-                else onNavigateToLogin();
-              }}
+              onClick={onNavigateToLogin}
               className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold rounded-xl shadow-md shadow-blue-600/20 transition-all cursor-pointer hover:scale-[1.02]"
             >
               Online Banking
             </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((open) => !open)}
+              className="md:hidden p-2 text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
+              aria-label="Toggle navigation"
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
         </div>
+        {mobileMenuOpen && (
+          <nav className="md:hidden px-4 pb-4 flex flex-col gap-1 text-sm font-semibold text-slate-600">
+            <a onClick={() => setMobileMenuOpen(false)} href="#checking-savings" className="py-2 hover:text-blue-600">Personal Banking</a>
+            <a onClick={() => setMobileMenuOpen(false)} href="#commercial" className="py-2 hover:text-blue-600">Commercial & Treasury</a>
+            <a onClick={() => setMobileMenuOpen(false)} href="#security" className="py-2 hover:text-blue-600">Security & FDIC</a>
+          </nav>
+        )}
       </header>
 
       {/* Hero Section */}
@@ -115,13 +120,10 @@ export const HomePage: React.FC<Props> = ({
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center gap-3.5 pt-2">
                 <button
-                  onClick={() => {
-                    if (primaryCustomer) onSelectUserAndLogin(primaryCustomer.id);
-                    else onNavigateToLogin();
-                  }}
+                  onClick={onNavigateToLogin}
                   className="inline-flex items-center gap-2 px-6 py-3.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm rounded-xl shadow-lg shadow-blue-600/25 transition-all cursor-pointer hover:scale-[1.02]"
                 >
-                  <UserCheck className="w-4 h-4" /> Open Customer Dashboard
+                  <Lock className="w-4 h-4" /> Sign In to Online Banking
                 </button>
 
                 <button
@@ -177,7 +179,7 @@ export const HomePage: React.FC<Props> = ({
                 <div className="pt-6 border-t border-slate-800 flex items-center justify-between text-xs font-mono text-slate-400">
                   <div>
                     <span className="block text-[10px] text-slate-500 uppercase">Account Holder</span>
-                    <span className="text-slate-200 font-semibold">{primaryCustomer?.fullName || 'Trevor Kele'}</span>
+                    <span className="text-slate-200 font-semibold">Meridian Customer</span>
                   </div>
                   <div className="text-right">
                     <span className="block text-[10px] text-slate-500 uppercase">Routing Number</span>
@@ -276,17 +278,17 @@ export const HomePage: React.FC<Props> = ({
       </section>
 
       {/* Customer Quick-Access Showcase */}
-      <section id="quick-access" className="py-16 bg-slate-900 text-white">
+      <section id="quick-access" className="hidden" aria-hidden="true">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="text-center max-w-2xl mx-auto space-y-3">
             <span className="text-[11px] font-bold uppercase tracking-widest text-blue-400 font-mono">
-              Online Banking Demo Access
+              Online Banking Access
             </span>
             <h2 className="text-3xl font-extrabold text-white tracking-tight">
-              Test Customer Online Banking
+              Customer Online Banking
             </h2>
             <p className="text-xs sm:text-sm text-slate-400">
-              Select any customer profile below to immediately launch the retail banking dashboard:
+              Sign in securely to access Escrow Online Banking.
             </p>
           </div>
 
@@ -295,7 +297,7 @@ export const HomePage: React.FC<Props> = ({
               return (
                 <div
                   key={u.id}
-                  onClick={() => onSelectUserAndLogin(u.id)}
+                  onClick={onNavigateToLogin}
                   className="p-6 rounded-2xl border bg-slate-800/90 border-slate-700 hover:border-blue-400 transition-all cursor-pointer flex flex-col justify-between space-y-4 hover:scale-[1.02]"
                 >
                   <div className="space-y-2">
@@ -341,7 +343,7 @@ export const HomePage: React.FC<Props> = ({
                 onClick={onNavigateToLogin}
                 className="text-slate-600 hover:text-slate-400 transition-colors text-[10px] cursor-pointer"
               >
-                Staff Portal
+                Sign In
               </button>
             </div>
           </div>

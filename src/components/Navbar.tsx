@@ -87,14 +87,14 @@ export const Navbar: React.FC<Props> = ({
           {/* Right Header Controls */}
           <div className="flex items-center gap-2.5 sm:gap-3.5">
             {/* Return to Public Home Page Button */}
-            {onNavigateHome && (
+            {isAdmin && onNavigateHome && (
               <button
                 onClick={onNavigateHome}
                 className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-                title="View Public Banking Website"
+                title="Return to Bank Home Page"
               >
                 <Home className="w-3.5 h-3.5 text-slate-400" />
-                <span>Public Website</span>
+                <span>Bank Home</span>
               </button>
             )}
 
@@ -278,7 +278,7 @@ export const Navbar: React.FC<Props> = ({
                   )}
 
                   <div className="p-2 border-t border-slate-100 bg-slate-50 space-y-1">
-                    {onNavigateHome && (
+                    {isAdmin && onNavigateHome && (
                       <button
                         onClick={() => {
                           setShowUserMenu(false);
@@ -287,7 +287,7 @@ export const Navbar: React.FC<Props> = ({
                         className="w-full py-1.5 px-3 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-200/70 flex items-center gap-2 cursor-pointer"
                       >
                         <Home className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Public Bank Website</span>
+                        <span>Bank Home</span>
                       </button>
                     )}
 

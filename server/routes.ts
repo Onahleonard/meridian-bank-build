@@ -83,12 +83,12 @@ apiRouter.post('/auth/login', (req: Request, res: Response) => {
   );
 
   if (!user) {
-    return res.status(401).json({ error: 'Invalid credentials. Please check your username or email.' });
+    return res.status(401).json({ error: 'Invalid credentials.' });
   }
 
   // If the user has a specific configured password (e.g. admin or custom password), verify it
-  if (user.password && password && user.password !== password) {
-    return res.status(401).json({ error: 'Incorrect password. Access denied.' });
+  if (user.password && user.password !== password) {
+    return res.status(401).json({ error: 'Invalid credentials.' });
   }
 
   if (user.status !== 'active') {
@@ -176,7 +176,7 @@ apiRouter.post('/otp/generate', (req: Request, res: Response) => {
   state.otps.push(otpEntry);
   db.persist();
 
-  // Create notification for demo visibility
+  // Create notification for customer visibility
   db.addNotification({
     userId: user.id,
     title: 'Security Verification Code (OTP)',

@@ -65,10 +65,13 @@ import {
   Home,
   LogOut,
   Sparkles,
+  Menu,
+  X,
 } from 'lucide-react';
 
 export default function App() {
-  const [viewMode, setViewMode] = useState<'app' | 'home' | 'login'>('app');
+  const [viewMode, setViewMode] = useState<'app' | 'home' | 'login'>('home');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [allUsers, setAllUsers] = useState<any[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -207,10 +210,6 @@ export default function App() {
     return (
       <HomePage
         onNavigateToLogin={() => setViewMode('login')}
-        onSelectUserAndLogin={(userId) => {
-          handleSwitchUser(userId);
-        }}
-        allUsers={allUsers.length > 0 ? allUsers : currentUser ? [currentUser] : []}
       />
     );
   }
@@ -219,7 +218,6 @@ export default function App() {
   if (viewMode === 'login') {
     return (
       <LoginView
-        allUsers={allUsers.length > 0 ? allUsers : currentUser ? [currentUser] : []}
         onLogin={(userId) => {
           handleSwitchUser(userId);
         }}
@@ -265,21 +263,31 @@ export default function App() {
                   MERIDIAN <span className="text-blue-400">BANK</span>
                 </h1>
                 <p className="text-[10px] text-slate-400 mt-1 uppercase tracking-widest font-mono">
-                  {isAdmin ? 'Central Administration' : 'Retail Online Banking'}
+                  {isAdmin ? 'Central Administration' : 'Escrow Online Banking'}
                 </p>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((open) => !open)}
+              className="md:hidden p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
+              aria-label="Toggle navigation"
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
 
-          <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-            {/* Quick Navigation Home Switcher */}
-            <button
-              onClick={() => setViewMode('home')}
-              className="w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-xs text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer mb-2 border border-slate-800"
-            >
-              <Home className="w-4 h-4 text-blue-400" />
-              <span>Public Bank Website</span>
-            </button>
+          <nav onClick={() => setMobileMenuOpen(false)} className={`${mobileMenuOpen ? 'block' : 'hidden'} md:block flex-1 p-3 space-y-1 overflow-y-auto`}>
+            {isAdmin && (
+              <button
+                onClick={() => setViewMode('home')}
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-xs text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer mb-2 border border-slate-800"
+              >
+                <Home className="w-4 h-4 text-blue-400" />
+                <span>Bank Home</span>
+              </button>
+            )}
 
             {/* Admin Sidebar Navigation */}
             {isAdmin ? (
@@ -535,7 +543,7 @@ export default function App() {
           </nav>
 
           {/* User Tag Footer & Sign Out */}
-          <div className="p-4 mt-auto border-t border-slate-800 bg-slate-950/50 flex items-center justify-between">
+          <div className={`${mobileMenuOpen ? 'flex' : 'hidden'} md:flex p-4 mt-auto border-t border-slate-800 bg-slate-950/50 items-center justify-between`}>
             <div className="flex items-center gap-3 truncate">
               <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center font-bold text-xs text-white shrink-0">
                 {currentUser.fullName.charAt(0)}
@@ -633,7 +641,7 @@ export default function App() {
             </>
           )}
 
-          {/* ADMIN PORTAL VIEWS */}
+          {/* ADMIN VIEWS */}
           {isAdmin && (
             <>
               {activeTab === 'dashboard' && (
