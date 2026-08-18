@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Bank",
+  "description": "Enterprise digital and retail banking platform with customer dashboard, checking and savings accounts, real-time transfers, transaction receipts, and administrative control center.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
