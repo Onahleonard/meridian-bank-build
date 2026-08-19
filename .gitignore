@@ -7,3 +7,4 @@ coverage/
 .env*
 !.env.example
 bank_state.json
+.vercel
