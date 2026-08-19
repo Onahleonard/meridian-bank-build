@@ -1,6 +1,7 @@
-import { Router, Request, Response } from 'express';
-import { db } from './db.ts';
-import {
+import { Router } from 'express';
+import type { Request, Response } from 'express';
+import { db } from './db.js';
+import type {
   Account,
   Transaction,
   TransactionReceipt,
