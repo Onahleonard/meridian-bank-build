@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import crypto from 'crypto';
 import type { Request, Response } from 'express';
 import { db } from './db.js';
 import type {
@@ -13,24 +14,122 @@ import type {
 
 export const apiRouter = Router();
 
-// Current simulated session user ID (Default: Trevor Kele)
-let currentSessionUserId = 'usr-cust-01';
+// Default simulated customer remains unchanged for requests without a session.
+const DEFAULT_SESSION_USER_ID = 'usr-cust-01';
+const SESSION_COOKIE_NAME = 'meridian_session_user';
 
-// Helper to get active user
-function getActiveUser(): User {
-  const state = db.getState();
-  const user = state.users.find((u) => u.id === currentSessionUserId);
-  if (!user) {
-    return state.users[0];
+function getSessionSecret(): string {
+  const configuredSecret = process.env.SESSION_SECRET;
+
+  if (configuredSecret && configuredSecret.length >= 32) {
+    return configuredSecret;
   }
-  return user;
+
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'SESSION_SECRET must be configured with at least 32 characters in production.'
+    );
+  }
+
+  return 'meridian-local-development-session-secret-only';
+}
+
+function signSessionUserId(userId: string): string {
+  return crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(userId)
+    .digest('base64url');
+}
+
+function createSessionCookieValue(userId: string): string {
+  const signature = signSessionUserId(userId);
+  return `${encodeURIComponent(userId)}.${signature}`;
+}
+
+function getSessionUserId(req: Request): string {
+  const cookieHeader = req.headers.cookie;
+
+  if (!cookieHeader) {
+    return DEFAULT_SESSION_USER_ID;
+  }
+
+  const prefix = `${SESSION_COOKIE_NAME}=`;
+
+  const sessionCookie = cookieHeader
+    .split(';')
+    .map((cookie) => cookie.trim())
+    .find((cookie) => cookie.startsWith(prefix));
+
+  if (!sessionCookie) {
+    return DEFAULT_SESSION_USER_ID;
+  }
+
+  const rawValue = sessionCookie.slice(prefix.length);
+  const separatorIndex = rawValue.lastIndexOf('.');
+
+  if (separatorIndex <= 0) {
+    return DEFAULT_SESSION_USER_ID;
+  }
+
+  const encodedUserId = rawValue.slice(0, separatorIndex);
+  const suppliedSignature = rawValue.slice(separatorIndex + 1);
+
+  let userId: string;
+
+  try {
+    userId = decodeURIComponent(encodedUserId);
+  } catch {
+    return DEFAULT_SESSION_USER_ID;
+  }
+
+  const expectedSignature = signSessionUserId(userId);
+
+  const suppliedBuffer = Buffer.from(suppliedSignature);
+  const expectedBuffer = Buffer.from(expectedSignature);
+
+  if (
+    suppliedBuffer.length !== expectedBuffer.length ||
+    !crypto.timingSafeEqual(suppliedBuffer, expectedBuffer)
+  ) {
+    return DEFAULT_SESSION_USER_ID;
+  }
+
+  return userId;
+}
+
+function setSessionCookie(res: Response, userId: string): void {
+  res.cookie(SESSION_COOKIE_NAME, createSessionCookieValue(userId), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL),
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 1000 * 60 * 60 * 12,
+  });
+}
+
+// Helper to get active user from the current request session.
+function getActiveUser(req: Request): User {
+  const state = db.getState();
+  const sessionUserId = getSessionUserId(req);
+
+  const user = state.users.find((u) => u.id === sessionUserId);
+
+  if (user) {
+    return user;
+  }
+
+  return (
+    state.users.find((u) => u.id === DEFAULT_SESSION_USER_ID) ||
+    state.users.find((u) => u.role === 'customer') ||
+    state.users[0]
+  );
 }
 
 // ---------------------------------------------------------------------------
 // Authentication & Session Simulation
 // ---------------------------------------------------------------------------
 apiRouter.get('/auth/me', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   const accounts = state.accounts.filter((a) => a.userId === user.id);
   res.json({
@@ -54,7 +153,14 @@ apiRouter.post('/auth/switch-user', (req: Request, res: Response) => {
   if (!targetUser) {
     return res.status(404).json({ error: 'User not found' });
   }
-  currentSessionUserId = targetUser.id;
+  // Administrative accounts must use the authenticated login flow.
+  if (targetUser.role === 'admin') {
+    return res.status(403).json({
+      error: 'Administrator accounts must sign in through the secure login flow.',
+    });
+  }
+
+  setSessionCookie(res, targetUser.id);
 
   db.logAudit({
     action: 'USER_SESSION_SWITCH',
@@ -96,7 +202,7 @@ apiRouter.post('/auth/login', (req: Request, res: Response) => {
     return res.status(403).json({ error: `Account is currently ${user.status}. Please contact bank compliance.` });
   }
 
-  currentSessionUserId = user.id;
+  setSessionCookie(res, user.id);
 
   db.logAudit({
     action: 'USER_LOGIN',
@@ -120,7 +226,7 @@ apiRouter.post('/auth/login', (req: Request, res: Response) => {
 // Accounts API
 // ---------------------------------------------------------------------------
 apiRouter.get('/accounts', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   if (user.role === 'admin') {
     const userIdQuery = req.query.userId as string;
@@ -159,7 +265,7 @@ apiRouter.get('/accounts/:id/statement', (req: Request, res: Response) => {
 // Transfers & Payments
 // ---------------------------------------------------------------------------
 apiRouter.post('/otp/generate', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const { action, referenceId } = req.body;
   const code = Math.floor(100000 + Math.random() * 900000).toString();
   const state = db.getState();
@@ -193,7 +299,7 @@ apiRouter.post('/otp/generate', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/transfers/send', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   const {
     senderAccountId,
@@ -383,7 +489,7 @@ apiRouter.post('/transfers/send', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/transfers/deposit', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   const { accountId, amount, narration = 'Electronic Deposit' } = req.body;
   const numAmount = parseFloat(amount);
@@ -486,7 +592,7 @@ apiRouter.post('/transfers/deposit', (req: Request, res: Response) => {
 // Transactions List & Receipts
 // ---------------------------------------------------------------------------
 apiRouter.get('/transactions', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   const { status, accountId, type, search } = req.query;
 
@@ -573,14 +679,14 @@ apiRouter.get('/transactions/:id/receipt', (req: Request, res: Response) => {
 // Beneficiaries
 // ---------------------------------------------------------------------------
 apiRouter.get('/beneficiaries', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   const list = state.beneficiaries.filter((b) => b.userId === user.id);
   res.json(list);
 });
 
 apiRouter.post('/beneficiaries', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   const { name, accountNumber, bankName, routingNumber, email, nickname } = req.body;
 
@@ -607,7 +713,7 @@ apiRouter.post('/beneficiaries', (req: Request, res: Response) => {
 });
 
 apiRouter.delete('/beneficiaries/:id', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   const index = state.beneficiaries.findIndex((b) => b.id === req.params.id && b.userId === user.id);
   if (index === -1) {
@@ -622,7 +728,7 @@ apiRouter.delete('/beneficiaries/:id', (req: Request, res: Response) => {
 // Support Ticketing System
 // ---------------------------------------------------------------------------
 apiRouter.get('/support/tickets', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   if (user.role === 'admin') {
     return res.json(state.supportTickets);
@@ -632,7 +738,7 @@ apiRouter.get('/support/tickets', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/support/tickets', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   const { category, subject, message, priority = 'MEDIUM', transactionReference } = req.body;
 
@@ -708,7 +814,7 @@ apiRouter.get('/support/tickets/:id/messages', (req: Request, res: Response) => 
 });
 
 apiRouter.post('/support/tickets/:id/messages', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const { id } = req.params;
   const { message } = req.body;
   const state = db.getState();
@@ -756,7 +862,7 @@ apiRouter.post('/support/tickets/:id/messages', (req: Request, res: Response) =>
 });
 
 apiRouter.patch('/support/tickets/:id/status', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const { id } = req.params;
   const { status } = req.body;
   const state = db.getState();
@@ -789,14 +895,14 @@ apiRouter.patch('/support/tickets/:id/status', (req: Request, res: Response) => 
 // Notifications
 // ---------------------------------------------------------------------------
 apiRouter.get('/notifications', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   const userNotifs = state.notifications.filter((n) => n.userId === user.id);
   res.json(userNotifs);
 });
 
 apiRouter.post('/notifications/:id/read', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   const notif = state.notifications.find((n) => n.id === req.params.id && n.userId === user.id);
   if (notif) {
@@ -807,7 +913,7 @@ apiRouter.post('/notifications/:id/read', (req: Request, res: Response) => {
 });
 
 apiRouter.post('/notifications/read-all', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   state.notifications.filter((n) => n.userId === user.id).forEach((n) => (n.isRead = true));
   db.persist();
@@ -818,14 +924,14 @@ apiRouter.post('/notifications/read-all', (req: Request, res: Response) => {
 // Security & Devices
 // ---------------------------------------------------------------------------
 apiRouter.get('/security/devices', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   const devices = state.deviceVerifications.filter((d) => d.userId === user.id);
   res.json(devices);
 });
 
 apiRouter.delete('/security/devices/:id', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   const state = db.getState();
   const idx = state.deviceVerifications.findIndex((d) => d.id === req.params.id && d.userId === user.id);
   if (idx !== -1) {
@@ -853,7 +959,7 @@ apiRouter.get('/bank/info', (req: Request, res: Response) => {
 });
 
 apiRouter.patch('/bank/info', (req: Request, res: Response) => {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   if (user.role !== 'admin') {
     return res.status(403).json({ error: 'Admin authority required.' });
   }
@@ -879,7 +985,7 @@ apiRouter.patch('/bank/info', (req: Request, res: Response) => {
 // ADMIN AUTHORITY ENDPOINTS (Strict Server-Side Validation)
 // ===========================================================================
 function requireAdmin(req: Request, res: Response, next: () => void) {
-  const user = getActiveUser();
+  const user = getActiveUser(req);
   if (user.role !== 'admin') {
     return res.status(403).json({
       error: 'CRITICAL: Access Denied. Administrative authority required for this banking operation.',
@@ -926,7 +1032,7 @@ apiRouter.get('/admin/users', requireAdmin, (req: Request, res: Response) => {
 });
 
 apiRouter.post('/admin/users', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const state = db.getState();
   const {
     fullName,
@@ -1095,7 +1201,7 @@ apiRouter.post('/admin/users', requireAdmin, (req: Request, res: Response) => {
 });
 
 apiRouter.patch('/admin/users/:id/status', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const { id } = req.params;
   const { status, reason } = req.body;
   const state = db.getState();
@@ -1126,7 +1232,7 @@ apiRouter.patch('/admin/users/:id/status', requireAdmin, (req: Request, res: Res
 });
 
 apiRouter.post('/admin/accounts/:id/freeze', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const { id } = req.params;
   const { reason } = req.body;
   const state = db.getState();
@@ -1191,7 +1297,7 @@ apiRouter.post('/admin/accounts/:id/freeze', requireAdmin, (req: Request, res: R
 });
 
 apiRouter.post('/admin/accounts/:id/unfreeze', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const { id } = req.params;
   const { reason = 'Compliance verification resolved' } = req.body;
   const state = db.getState();
@@ -1260,7 +1366,7 @@ apiRouter.get('/admin/account-history', requireAdmin, (req: Request, res: Respon
 // Admin Transaction Approvals & State Management
 // ---------------------------------------------------------------------------
 apiRouter.post('/admin/transactions/:id/approve', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const { id } = req.params;
   const { reviewNotes = 'Approved following standard verification' } = req.body;
   const state = db.getState();
@@ -1387,7 +1493,7 @@ apiRouter.post('/admin/transactions/:id/approve', requireAdmin, (req: Request, r
 });
 
 apiRouter.post('/admin/transactions/:id/reject', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const { id } = req.params;
   const { reason = 'Transaction failed compliance review' } = req.body;
   const state = db.getState();
@@ -1453,7 +1559,7 @@ apiRouter.post('/admin/transactions/:id/reject', requireAdmin, (req: Request, re
 });
 
 apiRouter.post('/admin/transactions/:id/freeze', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const { id } = req.params;
   const { reason = 'Flagged for security and anti-fraud investigation' } = req.body;
   const state = db.getState();
@@ -1514,7 +1620,7 @@ apiRouter.post('/admin/transactions/:id/freeze', requireAdmin, (req: Request, re
 });
 
 apiRouter.post('/admin/transactions/:id/unfreeze', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const { id } = req.params;
   const { reason = 'Fraud investigation cleared' } = req.body;
   const state = db.getState();
@@ -1591,7 +1697,7 @@ apiRouter.get('/admin/suspicious-activity', requireAdmin, (req: Request, res: Re
 // Admin Direct Balance Adjustments
 // ---------------------------------------------------------------------------
 apiRouter.post('/admin/accounts/:id/balance', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const { id } = req.params;
   const { newBalance, reason, recordTransaction = true, transactionNarration } = req.body;
   const state = db.getState();
@@ -1669,7 +1775,7 @@ apiRouter.post('/admin/accounts/:id/balance', requireAdmin, (req: Request, res: 
 // Admin Custom Transaction Injection, Modification & History Arranging
 // ---------------------------------------------------------------------------
 apiRouter.post('/admin/transactions/custom', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const state = db.getState();
   const {
     senderAccountId,
@@ -1758,7 +1864,7 @@ apiRouter.post('/admin/transactions/custom', requireAdmin, (req: Request, res: R
 });
 
 apiRouter.patch('/admin/transactions/:id', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const { id } = req.params;
   const state = db.getState();
   const tx = state.transactions.find((t) => t.id === id);
@@ -1812,7 +1918,7 @@ apiRouter.patch('/admin/transactions/:id', requireAdmin, (req: Request, res: Res
 });
 
 apiRouter.delete('/admin/transactions/:id', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const { id } = req.params;
   const state = db.getState();
   const idx = state.transactions.findIndex((t) => t.id === id);
@@ -1839,7 +1945,7 @@ apiRouter.delete('/admin/transactions/:id', requireAdmin, (req: Request, res: Re
 });
 
 apiRouter.post('/admin/transactions/sort', requireAdmin, (req: Request, res: Response) => {
-  const admin = getActiveUser();
+  const admin = getActiveUser(req);
   const { sortBy = 'date', order = 'desc' } = req.body;
   const state = db.getState();
 
