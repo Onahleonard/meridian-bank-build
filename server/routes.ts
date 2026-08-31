@@ -108,6 +108,11 @@ function setSessionCookie(res: Response, userId: string): void {
 }
 
 // Helper to get active user from the current request session.
+function sanitizeUser(user: User): Omit<User, 'password'> {
+  const { password: _password, ...safeUser } = user;
+  return safeUser;
+}
+
 function getActiveUser(req: Request): User {
   const state = db.getState();
   const sessionUserId = getSessionUserId(req);
@@ -217,7 +222,7 @@ apiRouter.post('/auth/login', (req: Request, res: Response) => {
 
   res.json({
     success: true,
-    user,
+    user: sanitizeUser(user),
     accounts: state.accounts.filter((a) => a.userId === user.id),
   });
 });
