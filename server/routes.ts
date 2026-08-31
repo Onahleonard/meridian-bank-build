@@ -1,3 +1,4 @@
+import nodemailer from 'nodemailer';
 import { Router } from 'express';
 import crypto from 'crypto';
 import type { Request, Response } from 'express';
@@ -1968,4 +1969,104 @@ apiRouter.post('/admin/transactions/sort', requireAdmin, (req: Request, res: Res
 
   db.persist();
   res.json({ success: true, transactions: state.transactions });
+});
+
+
+
+
+// --- EMAIL TRANSPORTER CONFIGURATION ---
+const mailTransporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST || 'smtp.gmail.com',
+  port: Number(process.env.SMTP_PORT) || 587,
+  secure: false,
+  auth: {
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+  },
+});
+
+// In-Memory OTP Store
+const otpStore = new Map<string, { code: string; expires: number }>();
+
+apiRouter.post('/auth/login', async (req: Request, res: Response) => {
+  const { identifier, password, twoFactorCode } = req.body;
+
+  // Extract IP & Geolocation
+  const rawIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1';
+  const clientIp = rawIp.split(',')[0].trim();
+  let locationString = 'Lagos, Nigeria';
+
+  try {
+    const geoRes = await fetch(`http://ip-api.com/json/${clientIp}?fields=status,city,regionName,country`);
+    const geoData = await geoRes.json();
+    if (geoData.status === 'success') {
+      locationString = `${geoData.city}, ${geoData.regionName}, ${geoData.country}`;
+    }
+  } catch (err) {
+    console.error('IP Geolocation error:', err);
+  }
+
+  const state = db.getState();
+  const user = state.users.find((u) => u.email === identifier || u.id === identifier);
+
+  if (!user) {
+    return res.status(401).json({ error: 'Invalid user credentials.' });
+  }
+
+  // Phase 1: Initial Login Request -> Generate & Dispatch Email OTP
+  if (!twoFactorCode) {
+    const generatedCode = Math.floor(100000 + Math.random() * 900000).toString();
+    otpStore.set(user.id, { code: generatedCode, expires: Date.now() + 10 * 60 * 1000 });
+
+    const mailOptions = {
+      from: '"Meridian Bank Online" <no-reply@meridianbank.com>',
+      to: user.email,
+      subject: `Your Security Verification Code: ${generatedCode}`,
+      html: `
+        <div style="font-family: Arial, sans-serif; padding: 20px; background-color: #f8fafc; color: #0f172a;">
+          <div style="max-width: 500px; margin: 0 auto; background: #ffffff; padding: 30px; border-radius: 12px; border: 1px solid #e2e8f0;">
+            <h2 style="color: #2563eb; margin-top: 0;">Meridian Security Alert</h2>
+            <p>A sign-in request was received for account: <strong>${user.email}</strong></p>
+            <div style="background: #eff6ff; padding: 15px; border-radius: 8px; margin: 20px 0; font-size: 13px;">
+              <p style="margin: 3px 0;"><strong>IP Address:</strong> ${clientIp}</p>
+              <p style="margin: 3px 0;"><strong>Access Location:</strong> ${locationString}</p>
+              <p style="margin: 3px 0;"><strong>Time:</strong> ${new Date().toUTCString()}</p>
+            </div>
+            <p>Enter the following code to complete your verification:</p>
+            <div style="font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #1e3a8a; text-align: center; background: #f1f5f9; padding: 12px; border-radius: 8px;">
+              ${generatedCode}
+            </div>
+          </div>
+        </div>
+      `,
+    };
+
+    try {
+      if (process.env.SMTP_USER) {
+        await mailTransporter.sendMail(mailOptions);
+      }
+      console.log(`[SECURITY DISPATCH] Sent OTP ${generatedCode} to ${user.email} from ${locationString} [${clientIp}]`);
+    } catch (mailErr) {
+      console.error('Mail dispatch error:', mailErr);
+    }
+
+    return res.json({
+      require2FA: true,
+      userId: user.id,
+      email: user.email,
+      location: locationString,
+      ip: clientIp,
+      message: `Verification code dispatched to ${user.email}`,
+    });
+  }
+
+  // Phase 2: Validate OTP Code
+  const record = otpStore.get(user.id);
+  if (!record || record.code !== twoFactorCode || Date.now() > record.expires) {
+    return res.status(400).json({ error: 'Invalid or expired 2-step verification code.' });
+  }
+
+  otpStore.delete(user.id);
+  setSessionCookie(res, user.id);
+  return res.json({ success: true, user });
 });
