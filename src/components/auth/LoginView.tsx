@@ -297,7 +297,7 @@ export const LoginView: React.FC<Props> = ({
                 <span>2-Step Security Verification Required</span>
               </div>
               <p className="text-[11px] text-blue-700">
-                A 6-digit one-time code has been dispatched to {selectedUser?.phone || 'registered device'}.
+                A 6-digit one-time code has been dispatched to {selectedUser?.phone || 'registered email address'}.
               </p>
               <input
                 type="text"

@@ -65,7 +65,7 @@ export const OtpModal: React.FC<Props> = ({
             </div>
             <h3 className="text-base font-bold text-slate-900">{actionTitle}</h3>
             <p className="text-xs text-slate-500 max-w-xs mx-auto">
-              A 6-digit one-time authorization code has been dispatched to your trusted registered device.
+              A 6-digit one-time authorization code has been dispatched to your registered email address.
             </p>
             {amount !== undefined && (
               <div className="inline-block px-3 py-1 mt-2 rounded-full bg-slate-100 font-mono font-bold text-slate-800 text-sm">
