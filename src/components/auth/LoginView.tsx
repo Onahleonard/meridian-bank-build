@@ -296,9 +296,7 @@ export const LoginView: React.FC<Props> = ({
                 <Smartphone className="w-4 h-4 text-blue-600" />
                 <span>2-Step Security Verification Required</span>
               </div>
-              <p className="text-[11px] text-blue-700">
-                A 6-digit one-time code has been dispatched to your registered email address.phone || 'registered email address'}.
-              </p>
+              <p className="text-[11px] text-blue-700">A 6-digit one-time code has been dispatched to your registered email address.</p>
               <input
                 type="text"
                 maxLength={6}
